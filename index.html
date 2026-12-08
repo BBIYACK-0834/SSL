@@ -1248,7 +1248,37 @@ END $$;</code></pre>
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
     }
 
+    let RUNTIME_SUPABASE_CONFIG = { url: '', anonKey: '' };
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    async function loadRuntimeSupabaseConfig() {
+      if (window.location.protocol === 'file:') return getSupabaseConfig();
+      try {
+        const res = await fetch('/api/config', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.supabaseUrl && data.supabaseAnonKey) {
+            RUNTIME_SUPABASE_CONFIG = {
+              url: data.supabaseUrl.trim(),
+              anonKey: data.supabaseAnonKey.trim()
+            };
+            return RUNTIME_SUPABASE_CONFIG;
+          }
+        }
+      } catch (e) {}
+      return getSupabaseConfig();
+    }
+
     function getSupabaseConfig() {
+      if (RUNTIME_SUPABASE_CONFIG.url && RUNTIME_SUPABASE_CONFIG.anonKey) return RUNTIME_SUPABASE_CONFIG;
       if (EMBEDDED_SUPABASE_CONFIG.url && EMBEDDED_SUPABASE_CONFIG.anonKey) return EMBEDDED_SUPABASE_CONFIG;
       try {
         const raw = localStorage.getItem(SB_CONF_KEY);
@@ -1290,16 +1320,19 @@ END $$;</code></pre>
           sbClient.from('matches').select('*').order('id'),
           sbClient.from('applications').select('*').order('id', { ascending: false })
         ]);
-        if (tRes.error || pRes.error || mRes.error) return false;
-        if (tRes.data.length > 0) state.teams = tRes.data;
-        if (pRes.data.length > 0) {
-          state.players = pRes.data.map(p => ({ id: p.id, teamId: p.team_id || 'UNASSIGNED', realName: p.real_name || '', name: p.name, pos: p.pos, tier: p.tier, captain: p.captain, password: p.password || '' }));
+        if (tRes.error || pRes.error || mRes.error) {
+          console.error('[SSL] Supabase fetch error:', tRes.error || pRes.error || mRes.error);
+          return false;
         }
-        if (mRes.data.length > 0) {
+        state.teams = tRes.data || [];
+        state.players = (pRes.data || []).map(p => ({ id: p.id, teamId: p.team_id || 'UNASSIGNED', realName: p.real_name || '', name: p.name, pos: p.pos, tier: p.tier, captain: p.captain, password: p.password || '' }));
+        if (mRes.data && mRes.data.length > 0) {
           state.matches = mRes.data.map(m => ({ id: m.id, stage: m.stage, teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b, status: m.status, time: m.time }));
         }
         if (aRes && !aRes.error) {
-          state.applications = aRes.data.map(a => ({ id: a.id, realName: a.real_name || '', riotId: a.riot_id, pos: a.pos, tier: a.tier, contact: a.contact, password: a.password || '', note: a.note, status: a.status }));
+          state.applications = (aRes.data || []).map(a => ({ id: a.id, realName: a.real_name || '', riotId: a.riot_id, pos: a.pos, tier: a.tier, contact: a.contact, password: a.password || '', note: a.note, status: a.status }));
+        } else if (aRes && aRes.error) {
+          console.error('[SSL] applications fetch error:', aRes.error);
         }
         const { data: aucRow } = await sbClient.from('auction_state').select('data').eq('id', 1).maybeSingle();
         if (aucRow && aucRow.data) {
@@ -1775,8 +1808,8 @@ END $$;</code></pre>
         ? '<p class="text-xs text-zinc-500">아직 접수된 참가 신청이 없습니다.</p>'
         : state.applications.map(a => `
           <div class="surface-inner p-2.5 rounded-xl grid grid-cols-2 sm:grid-cols-12 gap-2 items-center">
-            <input type="text" value="${a.realName || ''}" placeholder="이름" data-app-realname="${a.id}" ${a.status !== 'PENDING' ? 'disabled' : ''} class="sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white disabled:opacity-60" />
-            <input type="text" value="${a.riotId}" placeholder="롤 닉네임" data-app-riotid="${a.id}" ${a.status !== 'PENDING' ? 'disabled' : ''} class="sm:col-span-4 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-bold text-white disabled:opacity-60" />
+            <input type="text" value="${escapeHtml(a.realName || '')}" placeholder="이름" data-app-realname="${a.id}" ${a.status !== 'PENDING' ? 'disabled' : ''} class="sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white disabled:opacity-60" />
+            <input type="text" value="${escapeHtml(a.riotId)}" placeholder="롤 닉네임" data-app-riotid="${a.id}" ${a.status !== 'PENDING' ? 'disabled' : ''} class="sm:col-span-4 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-bold text-white disabled:opacity-60" />
             <select data-app-pos="${a.id}" ${a.status !== 'PENDING' ? 'disabled' : ''} class="sm:col-span-2 px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white disabled:opacity-60">
               ${appPosList.map(pos => `<option value="${pos}" ${a.pos === pos ? 'selected' : ''}>${posLabel(pos)}</option>`).join('')}
             </select>
@@ -1784,7 +1817,7 @@ END $$;</code></pre>
               ${appTierList.map(tr => `<option value="${tr}" ${a.tier === tr ? 'selected' : ''}>${tr}</option>`).join('')}
             </select>
             <div class="col-span-2 sm:col-span-12 flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-zinc-800/60">
-              <span class="text-[11px] text-zinc-400 truncate">연락처: ${a.contact}</span>
+              <span class="text-[11px] text-zinc-400 truncate">연락처: ${escapeHtml(a.contact)}</span>
               <div class="flex items-center gap-1.5 shrink-0">
                 ${a.status === 'PENDING' ? `
                   <button type="button" data-approve-app="${a.id}" class="px-3 py-1 rounded bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold">수락</button>
@@ -2025,14 +2058,28 @@ END $$;</code></pre>
         return;
       }
 
+      if (!isSupabaseConnected && window.location.protocol !== 'file:') {
+        const cfg = await loadRuntimeSupabaseConfig();
+        if (cfg.url && cfg.anonKey) {
+          await initSupabase(cfg.url, cfg.anonKey, true);
+        }
+      }
+
       if (isSupabaseConnected && sbClient) {
         const { error } = await sbClient.from('applications').insert({ real_name: realName, riot_id: riotId, pos, tier, contact, password, note, status: 'PENDING' });
-        if (error) { showToast('신청 전송에 실패했습니다.'); return; }
+        if (error) {
+          console.error('[SSL] applications insert error:', error);
+          showToast('신청 전송에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
         await fetchSupabaseData();
-      } else {
+      } else if (window.location.protocol === 'file:') {
         const nextId = state.applications.reduce((max, a) => Math.max(max, a.id), 100) + 1;
         state.applications.unshift({ id: nextId, realName, riotId, pos, tier, contact, password, note, status: 'PENDING' });
         saveLocalState();
+      } else {
+        showToast('실시간 DB가 연결되지 않아 신청을 저장할 수 없습니다. Vercel 환경변수(SUPABASE_URL, SUPABASE_ANON_KEY)를 확인해 주세요.');
+        return;
       }
       document.getElementById('applyForm').reset();
       document.getElementById('applyModal').classList.add('hidden');
@@ -2091,9 +2138,33 @@ END $$;</code></pre>
       e.preventDefault();
       const pw = document.getElementById('adminPasswordInput').value.trim();
 
-      if (pw === 'erty0834') {
+      let ok = false;
+      if (window.location.protocol !== 'file:') {
+        try {
+          const res = await fetch('/api/admin-login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: pw })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            ok = Boolean(data && data.ok);
+          } else if (res.status === 404) {
+            ok = (pw === 'erty0834');
+          }
+        } catch (err) {
+          ok = (pw === 'erty0834');
+        }
+      } else {
+        ok = (pw === 'erty0834');
+      }
+
+      if (ok) {
         adminUnlocked = true;
         document.getElementById('adminPasswordInput').value = '';
+        if (isSupabaseConnected && sbClient) {
+          await fetchSupabaseData();
+        }
         renderAll();
         showToast('운영진 모드가 활성화되었습니다.');
       } else {
@@ -4412,7 +4483,7 @@ END $$;</code></pre>
     });
 
     (async function boot() {
-      const cfg = getSupabaseConfig();
+      const cfg = await loadRuntimeSupabaseConfig();
       if (cfg.url && cfg.anonKey) {
         await initSupabase(cfg.url, cfg.anonKey, true);
       } else {
