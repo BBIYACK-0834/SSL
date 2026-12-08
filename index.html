@@ -144,7 +144,7 @@
         <button id="openAuctionModalBtn" type="button" class="text-zinc-100 hover:text-sky-300 transition whitespace-nowrap py-1">경매</button>
         <button id="openBracketModalBtn" type="button" class="text-zinc-100 hover:text-sky-300 transition whitespace-nowrap py-1">대진 · 결과</button>
         <button id="openMatchCenterModalBtn" type="button" class="text-zinc-100 hover:text-sky-300 transition whitespace-nowrap py-1">경기</button>
-        <button id="openAdminModalBtn" type="button" class="text-zinc-100 hover:text-sky-300 transition whitespace-nowrap py-1">운영진</button>
+        <button id="openAdminModalBtn" type="button" class="hidden text-amber-300 hover:text-amber-200 transition whitespace-nowrap py-1">운영진</button>
       </nav>
 
       <!-- Desktop Right Actions -->
@@ -204,7 +204,7 @@
             <span>경기 · 롤 선택창</span>
             <i data-lucide="chevron-right" class="w-4 h-4 text-sky-400/70"></i>
           </button>
-          <button type="button" data-mobile-trigger="openAdminModalBtn" class="w-full flex items-center justify-between px-4 py-3.5 text-zinc-200 hover:text-white hover:bg-white/5 transition text-left">
+          <button id="mobileAdminNavBtn" type="button" data-mobile-trigger="openAdminModalBtn" class="hidden w-full flex items-center justify-between px-4 py-3.5 text-amber-300 hover:text-amber-200 hover:bg-white/5 transition text-left">
             <span>운영진</span>
             <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500"></i>
           </button>
@@ -623,9 +623,8 @@
       <div class="p-4 sm:p-6 overflow-y-auto space-y-5">
         <!-- Top Utility Bar -->
         <div class="surface-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
-            <span class="px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-xs font-bold">본인 시점</span>
-            <select id="myCaptainSelect" class="px-3.5 py-2 rounded-xl bg-[#111115] border border-zinc-700 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-indigo-400"></select>
+          <div class="flex items-center gap-2.5">
+            <span id="auctionRoleBadge" class="px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-extrabold">관전 모드 (보기 전용)</span>
           </div>
           <div class="flex items-center gap-4 justify-between sm:justify-end">
             <span id="auctionPoolCount" class="text-xs sm:text-sm text-zinc-300 font-semibold">0명 대기중</span>
@@ -2105,8 +2104,14 @@ END $$;</code></pre>
     document.getElementById('adminLockBtn').addEventListener('click', async () => {
       if (isSupabaseConnected && sbClient) await sbClient.auth.signOut();
       adminUnlocked = false;
+      if (loggedInRiotId === 'erty0834') {
+        loggedInRiotId = '';
+        try { localStorage.removeItem(LOGIN_USER_KEY); } catch (err) {}
+      }
+      const am = document.getElementById('adminModal');
+      if (am) { am.classList.add('hidden'); am.classList.remove('flex'); }
       renderAll();
-      showToast('운영진 모드가 잠겼습니다.');
+      showToast('운영진 로그아웃 및 잠금 완료.');
     });
 
     document.getElementById('adminMatchesList').addEventListener('click', async (e) => {
@@ -2624,6 +2629,7 @@ END $$;</code></pre>
     let loggedInRiotId = '';
     let captainSetupPromptShown = false;
     try { loggedInRiotId = localStorage.getItem(LOGIN_USER_KEY) || ''; } catch (e) {}
+    if (loggedInRiotId === 'erty0834') adminUnlocked = true;
 
     function normRiotId(str) {
       return String(str || '').replace(/\s+/g, '').toLowerCase();
@@ -2642,6 +2648,13 @@ END $$;</code></pre>
     function findUserByRiotId(rawId) {
       const target = normRiotId(rawId);
       if (!target) return null;
+      if (target === 'erty0834') {
+        return {
+          status: 'ADMIN',
+          riotId: 'erty0834',
+          data: { realName: '운영진', name: 'erty0834', password: 'erty0834', captain: false }
+        };
+      }
       const accepted = state.players.find(p => normRiotId(p.name) === target);
       if (accepted) return { status: 'ACCEPTED', data: accepted, riotId: accepted.name };
       const pending = state.applications.find(a => normRiotId(a.riotId) === target);
@@ -2663,23 +2676,60 @@ END $$;</code></pre>
         try { localStorage.removeItem(LOGIN_USER_KEY); } catch (e) {}
       }
 
+      const isAdminUser = Boolean(found && found.status === 'ADMIN');
+      if (isAdminUser) adminUnlocked = true;
+
+      const desktopAdminBtn = document.getElementById('openAdminModalBtn');
+      const mobileAdminBtn = document.getElementById('mobileAdminNavBtn');
+      if (desktopAdminBtn) desktopAdminBtn.classList.toggle('hidden', !adminUnlocked);
+      if (mobileAdminBtn) mobileAdminBtn.classList.toggle('hidden', !adminUnlocked);
+
+      const myInfoForm = document.getElementById('myPageInfoForm');
+      const myPwForm = document.getElementById('myPagePwForm');
+
       if (found) {
-        const displayId = found.riotId;
+        const displayId = isAdminUser ? '운영진' : found.riotId;
         if (desktopBtn) {
           desktopBtn.textContent = displayId;
-          desktopBtn.className = 'min-w-[7rem] max-w-[180px] h-10 px-3.5 inline-flex items-center justify-center rounded-sm border border-sky-400/70 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 text-[15px] font-extrabold transition whitespace-nowrap truncate';
+          desktopBtn.className = isAdminUser
+            ? 'min-w-[7rem] max-w-[180px] h-10 px-3.5 inline-flex items-center justify-center rounded-sm border border-amber-400/70 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 text-[15px] font-extrabold transition whitespace-nowrap truncate'
+            : 'min-w-[7rem] max-w-[180px] h-10 px-3.5 inline-flex items-center justify-center rounded-sm border border-sky-400/70 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 text-[15px] font-extrabold transition whitespace-nowrap truncate';
         }
         if (mobileBtn) {
-          mobileBtn.textContent = `${displayId} (내 정보 · 로그아웃)`;
-          mobileBtn.className = 'w-full h-10 inline-flex items-center justify-center rounded-sm border border-sky-400/60 bg-sky-500/15 text-sky-200 text-sm font-extrabold transition truncate px-3';
+          mobileBtn.textContent = isAdminUser ? '운영진 계정 (로그아웃)' : `${displayId} (마이페이지 · 로그아웃)`;
+          mobileBtn.className = isAdminUser
+            ? 'w-full h-10 inline-flex items-center justify-center rounded-sm border border-amber-400/70 bg-amber-500/15 text-amber-200 text-sm font-extrabold transition truncate px-3'
+            : 'w-full h-10 inline-flex items-center justify-center rounded-sm border border-sky-400/60 bg-sky-500/15 text-sky-200 text-sm font-extrabold transition truncate px-3';
         }
         if (formView) formView.classList.add('hidden');
         if (profileView) profileView.classList.remove('hidden');
+        if (myInfoForm) myInfoForm.classList.toggle('hidden', isAdminUser);
+        if (myPwForm) myPwForm.classList.toggle('hidden', isAdminUser);
 
         const modalTitleEl = document.getElementById('loginModalTitle');
         if (modalTitleEl) modalTitleEl.textContent = '마이페이지';
 
-        if (profileCard) {
+        if (profileCard && isAdminUser) {
+          profileCard.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-base font-black text-white">운영진 (erty0834)</span>
+              <span class="px-2 py-0.5 text-[10px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-400/40">ADMIN</span>
+            </div>
+            <p class="text-xs text-zinc-400 leading-relaxed">인원 수락, 팀장 권한 부여, 실시간 경매 진행, 대진 자동 생성 및 DB 연동 권한이 활성화되어 있습니다.</p>
+            <button type="button" id="myPageOpenAdminBtn" class="w-full py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0A0A0C] text-xs font-black transition">
+              운영진 관리 창 열기 →
+            </button>
+          `;
+          const openAdm = document.getElementById('myPageOpenAdminBtn');
+          if (openAdm) {
+            openAdm.addEventListener('click', () => {
+              const lm = document.getElementById('loginModal');
+              if (lm) { lm.classList.add('hidden'); lm.classList.remove('flex'); }
+              const am = document.getElementById('adminModal');
+              if (am) { am.classList.remove('hidden'); am.classList.add('flex'); renderAll(); }
+            });
+          }
+        } else if (profileCard) {
           const isAccepted = found.status === 'ACCEPTED';
           const d = found.data;
           const teamObj = isAccepted ? getTeamById(d.teamId) : null;
@@ -2804,6 +2854,7 @@ END $$;</code></pre>
       }
       loggedInRiotId = found.riotId;
       captainSetupPromptShown = false;
+      if (found.status === 'ADMIN') adminUnlocked = true;
       try { localStorage.setItem(LOGIN_USER_KEY, loggedInRiotId); } catch (err) {}
       document.getElementById('loginRiotIdInput').value = '';
       document.getElementById('loginPasswordInput').value = '';
@@ -3156,32 +3207,25 @@ END $$;</code></pre>
       ensureAuctionBudgets(ranked);
       if (!state.auction.captainBids) state.auction.captainBids = {};
 
-      const myCapSel = document.getElementById('myCaptainSelect');
       const loggedCap = getLoggedInCaptain();
-      if (myCapSel) {
-        const opts = ['<option value="">관전자 모드 (보기 전용)</option>']
-          .concat(ranked.map(c => `<option value="${c.id}">${c.name} (${posLabel(c.pos)} · ${c.tier})</option>`));
-        myCapSel.innerHTML = opts.join('');
-
-        if (adminUnlocked) {
-          // Admin can freely switch captain view for hosting/testing
-          myCapSel.disabled = false;
-          if (myCaptainId && ranked.some(c => c.id === myCaptainId)) {
-            myCapSel.value = String(myCaptainId);
-          } else {
-            myCaptainId = null;
-            myCapSel.value = '';
-          }
-        } else if (loggedCap) {
-          // Logged-in Captain is locked strictly to their own captain account
-          myCaptainId = loggedCap.id;
-          myCapSel.value = String(loggedCap.id);
-          myCapSel.disabled = true;
-        } else {
-          // Regular viewer / guest -> strictly spectator mode
-          myCaptainId = null;
-          myCapSel.value = '';
-          myCapSel.disabled = true;
+      const roleBadge = document.getElementById('auctionRoleBadge');
+      if (loggedCap) {
+        myCaptainId = loggedCap.id;
+        if (roleBadge) {
+          roleBadge.textContent = `팀장 참여 중 · ${loggedCap.name}`;
+          roleBadge.className = 'px-3 py-1.5 rounded-lg bg-indigo-500/20 border border-indigo-400/50 text-indigo-200 text-xs font-extrabold';
+        }
+      } else if (adminUnlocked) {
+        myCaptainId = null;
+        if (roleBadge) {
+          roleBadge.textContent = '운영진 진행 모드 (경매 시작 · 관리)';
+          roleBadge.className = 'px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-extrabold';
+        }
+      } else {
+        myCaptainId = null;
+        if (roleBadge) {
+          roleBadge.textContent = '관전 모드 (팀장 로그인 시 입찰 가능)';
+          roleBadge.className = 'px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-extrabold';
         }
       }
 
@@ -3238,9 +3282,15 @@ END $$;</code></pre>
           <div class="flex-1 flex flex-col items-center justify-center text-center py-6 space-y-3">
             <span class="text-[11px] font-extrabold tracking-widest text-indigo-300 uppercase">RANDOM AUCTION</span>
             <p class="text-sm text-zinc-300 leading-relaxed">모든 선수가 한 번씩 등장한 뒤 유찰자 재경매가 진행됩니다.</p>
-            <button id="startRandomAuctionBtn" type="button" class="px-6 py-3 rounded-xl bg-white hover:bg-zinc-200 text-[#111111] font-black text-sm transition shadow-lg">
-              랜덤 경매 시작하기
-            </button>
+            ${adminUnlocked ? `
+              <button id="startRandomAuctionBtn" type="button" class="px-6 py-3 rounded-xl bg-white hover:bg-zinc-200 text-[#111111] font-black text-sm transition shadow-lg">
+                랜덤 경매 시작하기
+              </button>
+            ` : `
+              <div class="px-4 py-2.5 rounded-xl border border-white/10 bg-zinc-900/80 text-xs font-bold text-zinc-400">
+                운영진이 경매를 시작할 때까지 대기 중입니다.
+              </div>
+            `}
           </div>
         `;
         myCtrl.innerHTML = '';
@@ -3420,12 +3470,8 @@ END $$;</code></pre>
       }
     }
 
-    document.getElementById('myCaptainSelect').addEventListener('change', (e) => {
-      myCaptainId = e.target.value ? Number(e.target.value) : null;
-      renderAuctionSection();
-    });
-
     document.getElementById('resetAuctionBtn').addEventListener('click', async () => {
+      if (!adminUnlocked) { showToast('운영진 로그인 후 초기화할 수 있습니다.'); return; }
       stopAuctionTimer();
       const ranked = getCaptainsRanked();
       state.auction = { budgets: {}, currentPlayerId: null, currentBid: 0, highestCaptainId: null, passedIds: [], passedCaptains: [],
@@ -3439,6 +3485,15 @@ END $$;</code></pre>
 
     async function handleAuctionActionClick(e) {
       if (e.target.closest('#startRandomAuctionBtn')) {
+        if (!adminUnlocked) {
+          showToast('경매 실행은 운영진 로그인 상태에서만 가능합니다.');
+          return;
+        }
+        const unsetCaps = getCaptainsRanked().filter(c => !c.teamId || c.teamId === 'UNASSIGNED');
+        if (unsetCaps.length > 0) {
+          showToast(`팀 미생성 팀장: ${unsetCaps.map(c => c.name).join(', ')} — 팀 설정 후 경매를 시작해 주세요.`);
+          return;
+        }
         await pickNextRandomPlayer(true);
         return;
       }
@@ -3447,7 +3502,7 @@ END $$;</code></pre>
       if (bidBtn) {
         const capId = Number(bidBtn.dataset.bidCap);
         const loggedCap = getLoggedInCaptain();
-        if (!adminUnlocked && (!loggedCap || loggedCap.id !== capId)) {
+        if (!loggedCap || loggedCap.id !== capId) {
           showToast('본인 팀장 계정으로 로그인해야 입찰할 수 있습니다.');
           return;
         }
@@ -3491,7 +3546,7 @@ END $$;</code></pre>
       if (giveUpBtn) {
         const capId = Number(giveUpBtn.dataset.giveupCap);
         const loggedCap = getLoggedInCaptain();
-        if (!adminUnlocked && (!loggedCap || loggedCap.id !== capId)) {
+        if (!loggedCap || loggedCap.id !== capId) {
           showToast('본인 팀장 계정으로 로그인해야 포기할 수 있습니다.');
           return;
         }
@@ -3526,6 +3581,7 @@ END $$;</code></pre>
     document.getElementById('auctionMyControls').addEventListener('click', handleAuctionActionClick);
 
     document.getElementById('undoAuctionBtn').addEventListener('click', async () => {
+      if (!adminUnlocked) { showToast('운영진 로그인 후 되돌릴 수 있습니다.'); return; }
       if (auctionUndoStack.length === 0) {
         showToast('되돌릴 직전 경매 기록이 없습니다.');
         return;
