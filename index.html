@@ -1299,8 +1299,6 @@ END $$;</code></pre>
         }
         isSupabaseConnected = true;
         subscribeSupabaseRealtime();
-        const { data: sessionData } = await sbClient.auth.getSession();
-        if (sessionData && sessionData.session) adminUnlocked = true;
         updateConnectionUI();
         renderAll();
         if (!silent) showToast('Supabase 실시간 DB에 연결되었습니다.');
@@ -2774,12 +2772,12 @@ END $$;</code></pre>
       }
 
       const isAdminUser = Boolean(found && found.status === 'ADMIN');
-      if (isAdminUser) adminUnlocked = true;
+      adminUnlocked = isAdminUser;
 
       const desktopAdminBtn = document.getElementById('openAdminModalBtn');
       const mobileAdminBtn = document.getElementById('mobileAdminNavBtn');
-      if (desktopAdminBtn) desktopAdminBtn.classList.toggle('hidden', !adminUnlocked);
-      if (mobileAdminBtn) mobileAdminBtn.classList.toggle('hidden', !adminUnlocked);
+      if (desktopAdminBtn) desktopAdminBtn.classList.toggle('hidden', !isAdminUser);
+      if (mobileAdminBtn) mobileAdminBtn.classList.toggle('hidden', !isAdminUser);
 
       const myInfoForm = document.getElementById('myPageInfoForm');
       const myPwForm = document.getElementById('myPagePwForm');
@@ -2951,7 +2949,7 @@ END $$;</code></pre>
       }
       loggedInRiotId = found.riotId;
       captainSetupPromptShown = false;
-      if (found.status === 'ADMIN') adminUnlocked = true;
+      adminUnlocked = (found.status === 'ADMIN');
       try { localStorage.setItem(LOGIN_USER_KEY, loggedInRiotId); } catch (err) {}
       document.getElementById('loginRiotIdInput').value = '';
       document.getElementById('loginPasswordInput').value = '';
@@ -2963,7 +2961,11 @@ END $$;</code></pre>
 
     document.getElementById('riotLogoutBtn').addEventListener('click', () => {
       loggedInRiotId = '';
+      adminUnlocked = false;
+      captainSetupPromptShown = false;
       try { localStorage.removeItem(LOGIN_USER_KEY); } catch (err) {}
+      const adminM = document.getElementById('adminModal');
+      if (adminM) { adminM.classList.add('hidden'); adminM.classList.remove('flex'); }
       renderAll();
       const m = document.getElementById('loginModal');
       if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
